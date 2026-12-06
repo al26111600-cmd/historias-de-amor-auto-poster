@@ -1,0 +1,63 @@
+name: Histórias de Amor — Capítulo novo
+
+# Publica 1 capítulo novo de romance a cada 90 minutos na Página
+# Histórias de Amor (foto do pôster + Reels narrado), pela API oficial
+# do Meta. O cron roda a cada 30 min e o run.py só publica quando já
+# passaram 90 min desde a última postagem (o cron do GitHub não
+# expressa "a cada 90 min" diretamente).
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      chapter:
+        description: "Capítulo específico (vazio = próximo da fila)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Dry-run (monta sem publicar)"
+        type: boolean
+        default: false
+      force:
+        description: "Ignorar a janela de 90 min"
+        type: boolean
+        default: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar ffmpeg e fontes
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Publicar próximo capítulo
+        env:
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+        run: |
+          ARGS=""
+          if [ -n "${{ inputs.chapter }}" ]; then ARGS="$ARGS --chapter ${{ inputs.chapter }}"; fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          if [ "${{ inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
+          python3 scripts/run.py $ARGS
+
+      - name: Salvar estado (state.json)
+        run: |
+          git config user.name "historias-de-amor-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add state.json
+          git diff --cached --quiet || git commit -m "estado: capítulo publicado"
+          git push
